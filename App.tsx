@@ -1,6 +1,6 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { Download, LayoutGrid, AlertCircle, ClipboardList, X, Type as TypeIcon, Image as ImageIcon, Sun, Moon, Settings, Check, Trash2, Loader2, Palette } from 'lucide-react';
+import { Download, LayoutGrid, AlertCircle, ClipboardList, X, Type as TypeIcon, Image as ImageIcon, Sun, Moon, Settings, Check, Trash2, Loader2, Palette, ExternalLink } from 'lucide-react';
 import { toPng, toJpeg, toCanvas } from 'html-to-image';
 import GridTile from './components/GridTile';
 import { CropModal } from './components/CropModal';
@@ -594,8 +594,21 @@ export default function App() {
               </section>
             </div>
             
-            <div className="mt-auto pt-8 border-t border-zinc-800/50">
+            <div className="mt-auto pt-8 border-t border-zinc-800/50 space-y-4">
               <button onClick={downloadGrid} className={`w-full py-5 text-[11px] font-black uppercase tracking-[0.4em] rounded-sm transition-all shadow-2xl ${isDarkMode ? 'bg-white text-black' : 'bg-black text-white'}`}>Process Export</button>
+              <div className="flex justify-center">
+                <a
+                  data-testid="app-version-link"
+                  href="https://github.com/OwlSoda/RETCON-3x3"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex items-center gap-1.5 text-[9px] font-mono font-bold uppercase tracking-[0.2em] transition-colors ${isDarkMode ? 'text-zinc-500 hover:text-zinc-200' : 'text-zinc-400 hover:text-zinc-800'}`}
+                  title="View RETCON 3x3 on GitHub"
+                >
+                  <span>RETCON 3x3 v{__APP_VERSION__}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
             </div>
           </div>
         </div>

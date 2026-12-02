@@ -1,4 +1,9 @@
 import { test, expect, Locator, Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const { version: packageVersion } = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+) as { version: string };
 
 function createPosterDataUri(width: number, height: number): string {
   const bandHeight = Math.floor(height / 3);
@@ -33,6 +38,42 @@ async function getNormalizedImageRect(container: Locator, img: Locator) {
   }, await img.elementHandle());
 }
 
+async function waitForRectToSettle(container: Locator, img: Locator) {
+  await expect.poll(async () => {
+    return await img.evaluate((el) => {
+      const htmlEl = el as HTMLElement;
+      const inline = htmlEl.style.transform || '';
+      const match = inline.match(/translate\(([-\d.]+)(%|px),\s*([-\d.]+)(%|px)\)\s*scale\(([-\d.]+)\)/);
+      if (!match) return true;
+
+      const [, rawX, unitX, rawY, unitY, rawS] = match;
+      const expectedTx = unitX === '%' ? (parseFloat(rawX) / 100) * htmlEl.clientWidth : parseFloat(rawX);
+      const expectedTy = unitY === '%' ? (parseFloat(rawY) / 100) * htmlEl.clientHeight : parseFloat(rawY);
+      const expectedScale = parseFloat(rawS);
+
+      const computed = window.getComputedStyle(htmlEl).transform;
+      if (!computed || computed === 'none') {
+        return Math.abs(expectedScale - 1) < 0.005 && Math.abs(expectedTx) < 0.5 && Math.abs(expectedTy) < 0.5;
+      }
+
+      const matrixMatch = computed.match(/matrix\(([-\d.e]+),\s*[-\d.e]+,\s*[-\d.e]+,\s*([-\d.e]+),\s*([-\d.e]+),\s*([-\d.e]+)\)/);
+      if (!matrixMatch) return false;
+
+      const scaleX = parseFloat(matrixMatch[1]);
+      const tx = parseFloat(matrixMatch[3]);
+      const ty = parseFloat(matrixMatch[4]);
+
+      return (
+        Math.abs(scaleX - expectedScale) < 0.005 &&
+        Math.abs(tx - expectedTx) < 0.75 &&
+        Math.abs(ty - expectedTy) < 0.75
+      );
+    });
+  }, { timeout: 5000 }).toBe(true);
+
+  return await getNormalizedImageRect(container, img);
+}
+
 async function pasteImageIntoTile(page: Page, tileId: number, imageUrl: string) {
   const tile = page.getByTestId(`grid-tile-${tileId}`);
   await tile.hover();
@@ -64,16 +105,15 @@ test.describe('RETCON 3x3 E2E', () => {
 
     // 1. Snap Top (exact top framing of a 2:3 movie poster)
     await page.getByTestId('crop-snap-top').click();
-    await page.waitForTimeout(220); // allow 150ms CSS transition to settle
 
     const modalViewport = page.getByTestId('crop-viewport');
     const modalImg = page.getByTestId('crop-preview-img');
-    const modalTopBox = await getNormalizedImageRect(modalViewport, modalImg);
+    const modalTopBox = await waitForRectToSettle(modalViewport, modalImg);
 
     await page.getByTestId('crop-apply-btn').click();
     await expect(page.getByTestId('crop-modal')).toBeHidden();
 
-    const gridTopBox = await getNormalizedImageRect(tile0, tileImg);
+    const gridTopBox = await waitForRectToSettle(tile0, tileImg);
     expect(Math.abs(gridTopBox.relTop - modalTopBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridTopBox.relLeft - modalTopBox.relLeft)).toBeLessThan(0.01);
     expect(Math.abs(gridTopBox.relWidth - modalTopBox.relWidth)).toBeLessThan(0.01);
@@ -93,27 +133,25 @@ test.describe('RETCON 3x3 E2E', () => {
     await page.mouse.down();
     await page.mouse.move(startX, startY - 45, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(220);
 
-    const modalCustomBox = await getNormalizedImageRect(modalViewport, modalImg);
+    const modalCustomBox = await waitForRectToSettle(modalViewport, modalImg);
     await page.getByTestId('crop-apply-btn').click();
     await expect(page.getByTestId('crop-modal')).toBeHidden();
 
-    const gridDesktopCustomBox = await getNormalizedImageRect(tile0, tileImg);
+    const gridDesktopCustomBox = await waitForRectToSettle(tile0, tileImg);
     expect(Math.abs(gridDesktopCustomBox.relTop - modalCustomBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridDesktopCustomBox.relHeight - modalCustomBox.relHeight)).toBeLessThan(0.01);
 
     // 3. Resize to mobile viewport (much smaller tile width) and verify zero drift
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(100);
-    const gridMobileCustomBox = await getNormalizedImageRect(tile0, tileImg);
+    const gridMobileCustomBox = await waitForRectToSettle(tile0, tileImg);
     expect(Math.abs(gridMobileCustomBox.relTop - modalCustomBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridMobileCustomBox.relHeight - modalCustomBox.relHeight)).toBeLessThan(0.01);
 
     // 4. Reload page (IndexedDB persistence) and verify alignment still matches
     await page.reload();
     await expect(tileImg).toBeVisible();
-    const gridReloadedBox = await getNormalizedImageRect(tile0, tileImg);
+    const gridReloadedBox = await waitForRectToSettle(tile0, tileImg);
     expect(Math.abs(gridReloadedBox.relTop - modalCustomBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridReloadedBox.relHeight - modalCustomBox.relHeight)).toBeLessThan(0.01);
   });
@@ -212,9 +250,16 @@ test.describe('RETCON 3x3 E2E', () => {
     await titleInput.fill('Sci-Fi: Top 9!');
     await titleInput.press('Enter');
 
-    // Open Settings drawer and export
+    // Open Settings drawer, verify version link points to GitHub, and export
     await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByText('Export Options')).toBeVisible();
+
+    const versionLink = page.getByTestId('app-version-link');
+    await expect(versionLink).toBeVisible();
+    await expect(versionLink).toContainText(`v${packageVersion}`);
+    await expect(versionLink).toHaveAttribute('href', 'https://github.com/OwlSoda/RETCON-3x3');
+    await expect(versionLink).toHaveAttribute('target', '_blank');
+    await expect(versionLink).toHaveAttribute('rel', 'noopener noreferrer');
 
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: /Process Export/i }).click();
@@ -254,13 +299,12 @@ test.describe('RETCON 3x3 E2E', () => {
     await page.mouse.down();
     await page.mouse.move(cx + 55, cy - 25, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(220);
 
-    const modalBox = await getNormalizedImageRect(modalViewport, modalImg);
+    const modalBox = await waitForRectToSettle(modalViewport, modalImg);
     await page.getByTestId('crop-apply-btn').click();
     await expect(page.getByTestId('crop-modal')).toBeHidden();
 
-    const gridBox = await getNormalizedImageRect(tile1, tileImg);
+    const gridBox = await waitForRectToSettle(tile1, tileImg);
     expect(Math.abs(gridBox.relLeft - modalBox.relLeft)).toBeLessThan(0.01);
     expect(Math.abs(gridBox.relTop - modalBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridBox.relWidth - modalBox.relWidth)).toBeLessThan(0.01);
