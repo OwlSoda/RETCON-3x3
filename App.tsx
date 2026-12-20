@@ -1,10 +1,11 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { Download, LayoutGrid, AlertCircle, ClipboardList, X, Type as TypeIcon, Image as ImageIcon, Sun, Moon, Settings, Check, Trash2, Loader2, Palette } from 'lucide-react';
+import { Download, LayoutGrid, AlertCircle, ClipboardList, X, Type as TypeIcon, Image as ImageIcon, Sun, Moon, Settings, Check, Trash2, Loader2, Palette, Search } from 'lucide-react';
 import { toPng, toJpeg, toCanvas } from 'html-to-image';
 import GridTile from './components/GridTile';
 import { CropModal } from './components/CropModal';
 import { GridTitleControl } from './components/GridTitleControl';
+import { ImageSearchModal } from './components/ImageSearchModal';
 import { TileData, ExportConfig, NamingScheme, ExportFormat, PositionUnit } from './types';
 import { optimizeImageFile, isValidImageUrl } from './utils/imageUtils';
 import { calculateSafePixelRatio, generateExportFilename, resolveExportedFileFormat } from './utils/exportUtils';
@@ -80,6 +81,8 @@ export default function App() {
   const [gridColor, setGridColor] = useState<string>('#000000');
   const [error, setError] = useState<string | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
+  const [searchTargetTileId, setSearchTargetTileId] = useState<number | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState('Preparing composition...');
@@ -391,18 +394,70 @@ export default function App() {
     if (bulkFileRef.current) bulkFileRef.current.value = '';
   };
 
+  const openSearchModal = useCallback((tileId: number | null) => {
+    setIsSettingsOpen(false);
+    setIsImportModalOpen(false);
+    setActiveTileId(null);
+    setActiveMode(null);
+    setSearchTargetTileId(tileId);
+    setIsSearchModalOpen(true);
+  }, []);
+
+  const handleSearchImport = useCallback(
+    (tileId: number, imageUrl: string, options?: { openCrop?: boolean }) => {
+      const safeUrl = safeString(imageUrl).trim();
+      if (!safeUrl || !isValidImageUrl(safeUrl)) return;
+      updateTile(tileId, {
+        imageUrl: safeUrl,
+        isLoading: false,
+        scale: 1,
+        positionX: 0,
+        positionY: 0,
+        positionUnit: 'percent',
+      });
+      if (options?.openCrop) {
+        setIsSearchModalOpen(false);
+        setSearchTargetTileId(null);
+        setActiveTileId(tileId);
+        setActiveMode('crop');
+      } else if (searchTargetTileId !== null) {
+        setIsSearchModalOpen(false);
+        setSearchTargetTileId(null);
+      }
+    },
+    [searchTargetTileId, updateTile]
+  );
+
   useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveTileId(null);
         setActiveMode(null);
         setIsSettingsOpen(false);
         setIsImportModalOpen(false);
+        setIsSearchModalOpen(false);
+        setSearchTargetTileId(null);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+      if (isTyping) return;
+
+      if ((e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+        if (!isSearchModalOpen && activeMode !== 'crop') {
+          e.preventDefault();
+          openSearchModal(null);
+        }
       }
     };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, []);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeMode, isSearchModalOpen, openSearchModal]);
 
   const navTheme = isDarkMode ? 'bg-black/95 border-zinc-800' : 'bg-white/95 border-zinc-200';
   const mainTheme = isDarkMode ? 'bg-[radial-gradient(circle_at_center,_#0a0a0a_0%,_#000000_100%)]' : 'bg-[#fafafa]';
@@ -433,6 +488,14 @@ export default function App() {
           </button>
           <button onClick={() => setIsSettingsOpen(true)} className={`p-2 rounded-sm border transition-all hover:rotate-90 ${isDarkMode ? 'bg-zinc-900 border-zinc-800 text-zinc-400' : 'bg-zinc-100 border-zinc-200 text-zinc-600'}`} aria-label="Settings">
             <Settings className="w-4 h-4" />
+          </button>
+          <button
+            data-testid="navbar-search-btn"
+            onClick={() => openSearchModal(null)}
+            aria-label="Search Images"
+            className={`flex items-center gap-2 px-3 py-2 text-[10px] font-black uppercase border rounded-sm tracking-widest transition-all ${isDarkMode ? 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800' : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:bg-zinc-200'}`}
+          >
+            <Search className="w-4 h-4" /> <span className="hidden md:inline">Search</span>
           </button>
           <button onClick={() => setIsImportModalOpen(true)} aria-label="Bulk Import" className={`flex items-center gap-2 px-3 py-2 text-[10px] font-black uppercase border rounded-sm tracking-widest transition-all ${isDarkMode ? 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800' : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:bg-zinc-200'}`}>
             <ClipboardList className="w-4 h-4" /> <span className="hidden md:inline">Bulk Import</span>
@@ -481,6 +544,7 @@ export default function App() {
                   onSwapTiles={handleSwapTiles}
                   onRemoveImage={handleRemoveImage}
                   onOpenCropModal={(id) => { setActiveTileId(id); setActiveMode('crop'); }}
+                  onOpenSearch={(id) => openSearchModal(id)}
                   onToggleLink={(id) => { setActiveTileId(id); setActiveMode('link'); }}
                   onToggleActions={(id) => {
                     if (activeTileId === id && activeMode === 'actions') {
@@ -642,6 +706,20 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Image Search Modal */}
+      {isSearchModalOpen && (
+        <ImageSearchModal
+          tiles={tiles}
+          initialTargetTileId={searchTargetTileId}
+          isDarkMode={isDarkMode}
+          onImportImage={handleSearchImport}
+          onClose={() => {
+            setIsSearchModalOpen(false);
+            setSearchTargetTileId(null);
+          }}
+        />
       )}
 
       {/* Focused Crop Modal (Option A) */}

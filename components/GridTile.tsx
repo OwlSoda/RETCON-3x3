@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Image as ImageIcon, Upload, Maximize2, X, Link as LinkIcon, Check, Move, Trash2 } from 'lucide-react';
+import { Image as ImageIcon, Upload, Maximize2, X, Link as LinkIcon, Check, Move, Trash2, Search } from 'lucide-react';
 import { TileData } from '../types';
 import { optimizeImageFile, isValidImageUrl, getProxiedUrl } from '../utils/imageUtils';
 import { getImageTransformCss } from '../utils/cropUtils';
@@ -14,6 +14,7 @@ interface GridTileProps {
   onSwapTiles: (sourceId: number, targetId: number) => void;
   onRemoveImage: (id: number) => void;
   onOpenCropModal: (id: number) => void;
+  onOpenSearch: (id: number) => void;
   onToggleLink: (id: number) => void;
   onToggleActions: (id: number) => void;
   onClose: () => void;
@@ -23,7 +24,7 @@ const safeString = (val: unknown): string => (val === null || val === undefined 
 
 const GridTile: React.FC<GridTileProps> = ({
   tile, isDarkMode, isLinking, isActionsOpen, onLocalUpload,
-  onAssignUrl, onSwapTiles, onRemoveImage, onOpenCropModal, onToggleLink,
+  onAssignUrl, onSwapTiles, onRemoveImage, onOpenCropModal, onOpenSearch, onToggleLink,
   onToggleActions, onClose
 }) => {
   const [isBroken, setIsBroken] = useState(false);
@@ -219,21 +220,29 @@ const GridTile: React.FC<GridTileProps> = ({
               : 'opacity-0 pointer-events-none [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:pointer-events-auto'
           } ${isDarkMode ? 'bg-black/90' : 'bg-white/90'}`}
         >
-          <div className="flex flex-row justify-center gap-2 sm:gap-4 px-2 sm:px-6">
+          <div className="flex flex-row justify-center gap-1.5 sm:gap-3 px-2 sm:px-4">
             {tile.imageUrl ? (
               <>
                 <button
                   data-testid={`tile-crop-btn-${tile.id}`}
                   onClick={(e) => { e.stopPropagation(); onOpenCropModal(tile.id); }}
-                  className={`p-2.5 sm:p-4 rounded-full shadow-2xl transition-all active:scale-90 ${isDarkMode ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'}`}
+                  className={`p-2 sm:p-3.5 rounded-full shadow-2xl transition-all active:scale-90 ${isDarkMode ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'}`}
                   title="Crop / Adjust Image"
                 >
                   <Maximize2 className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
                 <button
+                  data-testid={`tile-search-btn-${tile.id}`}
+                  onClick={(e) => { e.stopPropagation(); onOpenSearch(tile.id); }}
+                  className={`p-2 sm:p-3.5 border rounded-full shadow-2xl transition-all active:scale-90 ${isDarkMode ? 'bg-zinc-900 text-white border-zinc-800 hover:bg-zinc-800' : 'bg-zinc-100 text-black border-zinc-200 hover:bg-zinc-200'}`}
+                  title="Search & Replace Image"
+                >
+                  <Search className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+                <button
                   data-testid={`tile-remove-btn-${tile.id}`}
                   onClick={(e) => { e.stopPropagation(); onRemoveImage(tile.id); }}
-                  className={`p-2.5 sm:p-4 border border-red-500/50 rounded-full shadow-2xl transition-all active:scale-90 ${isDarkMode ? 'bg-red-950/40 text-red-400' : 'bg-red-50 text-red-600'}`}
+                  className={`p-2 sm:p-3.5 border border-red-500/50 rounded-full shadow-2xl transition-all active:scale-90 ${isDarkMode ? 'bg-red-950/40 text-red-400' : 'bg-red-50 text-red-600'}`}
                   title="Remove Image"
                 >
                   <Trash2 className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -242,9 +251,17 @@ const GridTile: React.FC<GridTileProps> = ({
             ) : (
               <>
                 <button
+                  data-testid={`tile-search-btn-${tile.id}`}
+                  onClick={(e) => { e.stopPropagation(); onOpenSearch(tile.id); }}
+                  className={`p-2 sm:p-3.5 rounded-full shadow-2xl transition-all active:scale-90 ${isDarkMode ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'}`}
+                  title="Search Images"
+                >
+                  <Search className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+                <button
                   data-testid={`tile-link-btn-${tile.id}`}
                   onClick={(e) => { e.stopPropagation(); onToggleLink(tile.id); }}
-                  className={`p-2.5 sm:p-4 border rounded-full transition-all active:scale-90 ${isDarkMode ? 'bg-zinc-900 text-white border-zinc-800 hover:bg-zinc-800' : 'bg-zinc-100 text-black border-zinc-200 hover:bg-zinc-200'}`}
+                  className={`p-2 sm:p-3.5 border rounded-full transition-all active:scale-90 ${isDarkMode ? 'bg-zinc-900 text-white border-zinc-800 hover:bg-zinc-800' : 'bg-zinc-100 text-black border-zinc-200 hover:bg-zinc-200'}`}
                   title="Paste Link"
                 >
                   <LinkIcon className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -252,7 +269,7 @@ const GridTile: React.FC<GridTileProps> = ({
                 <button
                   data-testid={`tile-upload-btn-${tile.id}`}
                   onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
-                  className={`p-2.5 sm:p-4 border rounded-full transition-all active:scale-90 ${isDarkMode ? 'bg-zinc-900 text-white border-zinc-800 hover:bg-zinc-800' : 'bg-zinc-100 text-black border-zinc-200 hover:bg-zinc-200'}`}
+                  className={`p-2 sm:p-3.5 border rounded-full transition-all active:scale-90 ${isDarkMode ? 'bg-zinc-900 text-white border-zinc-800 hover:bg-zinc-800' : 'bg-zinc-100 text-black border-zinc-200 hover:bg-zinc-200'}`}
                   title="Upload Local"
                 >
                   <Upload className="w-4 h-4 sm:w-5 sm:h-5" />

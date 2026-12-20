@@ -4,4 +4,8 @@ services:
     container_name: retcon-3x3
     ports:
       - "${RETCON_PORT:-7826}:80"
+    environment:
+      - IMAGE_SEARCH_PROVIDER=${IMAGE_SEARCH_PROVIDER:-auto}
+      - SERPER_API_KEY=${SERPER_API_KEY:-}
+      - SEARXNG_URL=${SEARXNG_URL:-}
     restart: unless-stopped

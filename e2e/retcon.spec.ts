@@ -33,6 +33,42 @@ async function getNormalizedImageRect(container: Locator, img: Locator) {
   }, await img.elementHandle());
 }
 
+async function waitForRectToSettle(container: Locator, img: Locator) {
+  await expect.poll(async () => {
+    return await img.evaluate((el) => {
+      const htmlEl = el as HTMLElement;
+      const inline = htmlEl.style.transform || '';
+      const match = inline.match(/translate\(([-\d.]+)(%|px),\s*([-\d.]+)(%|px)\)\s*scale\(([-\d.]+)\)/);
+      if (!match) return true;
+
+      const [, rawX, unitX, rawY, unitY, rawS] = match;
+      const expectedTx = unitX === '%' ? (parseFloat(rawX) / 100) * htmlEl.clientWidth : parseFloat(rawX);
+      const expectedTy = unitY === '%' ? (parseFloat(rawY) / 100) * htmlEl.clientHeight : parseFloat(rawY);
+      const expectedScale = parseFloat(rawS);
+
+      const computed = window.getComputedStyle(htmlEl).transform;
+      if (!computed || computed === 'none') {
+        return Math.abs(expectedScale - 1) < 0.005 && Math.abs(expectedTx) < 0.5 && Math.abs(expectedTy) < 0.5;
+      }
+
+      const matrixMatch = computed.match(/matrix\(([-\d.e]+),\s*[-\d.e]+,\s*[-\d.e]+,\s*([-\d.e]+),\s*([-\d.e]+),\s*([-\d.e]+)\)/);
+      if (!matrixMatch) return false;
+
+      const scaleX = parseFloat(matrixMatch[1]);
+      const tx = parseFloat(matrixMatch[3]);
+      const ty = parseFloat(matrixMatch[4]);
+
+      return (
+        Math.abs(scaleX - expectedScale) < 0.005 &&
+        Math.abs(tx - expectedTx) < 0.75 &&
+        Math.abs(ty - expectedTy) < 0.75
+      );
+    });
+  }, { timeout: 5000 }).toBe(true);
+
+  return await getNormalizedImageRect(container, img);
+}
+
 async function pasteImageIntoTile(page: Page, tileId: number, imageUrl: string) {
   const tile = page.getByTestId(`grid-tile-${tileId}`);
   await tile.hover();
@@ -64,16 +100,15 @@ test.describe('RETCON 3x3 E2E', () => {
 
     // 1. Snap Top (exact top framing of a 2:3 movie poster)
     await page.getByTestId('crop-snap-top').click();
-    await page.waitForTimeout(220); // allow 150ms CSS transition to settle
 
     const modalViewport = page.getByTestId('crop-viewport');
     const modalImg = page.getByTestId('crop-preview-img');
-    const modalTopBox = await getNormalizedImageRect(modalViewport, modalImg);
+    const modalTopBox = await waitForRectToSettle(modalViewport, modalImg);
 
     await page.getByTestId('crop-apply-btn').click();
     await expect(page.getByTestId('crop-modal')).toBeHidden();
 
-    const gridTopBox = await getNormalizedImageRect(tile0, tileImg);
+    const gridTopBox = await waitForRectToSettle(tile0, tileImg);
     expect(Math.abs(gridTopBox.relTop - modalTopBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridTopBox.relLeft - modalTopBox.relLeft)).toBeLessThan(0.01);
     expect(Math.abs(gridTopBox.relWidth - modalTopBox.relWidth)).toBeLessThan(0.01);
@@ -93,27 +128,25 @@ test.describe('RETCON 3x3 E2E', () => {
     await page.mouse.down();
     await page.mouse.move(startX, startY - 45, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(220);
 
-    const modalCustomBox = await getNormalizedImageRect(modalViewport, modalImg);
+    const modalCustomBox = await waitForRectToSettle(modalViewport, modalImg);
     await page.getByTestId('crop-apply-btn').click();
     await expect(page.getByTestId('crop-modal')).toBeHidden();
 
-    const gridDesktopCustomBox = await getNormalizedImageRect(tile0, tileImg);
+    const gridDesktopCustomBox = await waitForRectToSettle(tile0, tileImg);
     expect(Math.abs(gridDesktopCustomBox.relTop - modalCustomBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridDesktopCustomBox.relHeight - modalCustomBox.relHeight)).toBeLessThan(0.01);
 
     // 3. Resize to mobile viewport (much smaller tile width) and verify zero drift
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(100);
-    const gridMobileCustomBox = await getNormalizedImageRect(tile0, tileImg);
+    const gridMobileCustomBox = await waitForRectToSettle(tile0, tileImg);
     expect(Math.abs(gridMobileCustomBox.relTop - modalCustomBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridMobileCustomBox.relHeight - modalCustomBox.relHeight)).toBeLessThan(0.01);
 
     // 4. Reload page (IndexedDB persistence) and verify alignment still matches
     await page.reload();
     await expect(tileImg).toBeVisible();
-    const gridReloadedBox = await getNormalizedImageRect(tile0, tileImg);
+    const gridReloadedBox = await waitForRectToSettle(tile0, tileImg);
     expect(Math.abs(gridReloadedBox.relTop - modalCustomBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridReloadedBox.relHeight - modalCustomBox.relHeight)).toBeLessThan(0.01);
   });
@@ -254,16 +287,154 @@ test.describe('RETCON 3x3 E2E', () => {
     await page.mouse.down();
     await page.mouse.move(cx + 55, cy - 25, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(220);
 
-    const modalBox = await getNormalizedImageRect(modalViewport, modalImg);
+    const modalBox = await waitForRectToSettle(modalViewport, modalImg);
     await page.getByTestId('crop-apply-btn').click();
     await expect(page.getByTestId('crop-modal')).toBeHidden();
 
-    const gridBox = await getNormalizedImageRect(tile1, tileImg);
+    const gridBox = await waitForRectToSettle(tile1, tileImg);
     expect(Math.abs(gridBox.relLeft - modalBox.relLeft)).toBeLessThan(0.01);
     expect(Math.abs(gridBox.relTop - modalBox.relTop)).toBeLessThan(0.01);
     expect(Math.abs(gridBox.relWidth - modalBox.relWidth)).toBeLessThan(0.01);
     expect(Math.abs(gridBox.relHeight - modalBox.relHeight)).toBeLessThan(0.01);
+  });
+
+  test('navbar Image Search supports quick-fill slot advancement and lightbox Import & Crop flow', async ({ page }) => {
+    const poster1 = createPosterDataUri(600, 900);
+    const poster2 = createPosterDataUri(960, 540);
+
+    await page.route('**/api/image-search/status', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ enabled: true, provider: 'serper' }),
+      })
+    );
+    await page.route('**/api/image-search?*', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          provider: 'serper',
+          query: 'minimalist architecture',
+          page: 1,
+          hasMore: false,
+          results: [
+            {
+              id: 'res-1',
+              title: 'Tall Concrete Tower',
+              imageUrl: 'https://cdn.example.test/tower.jpg',
+              thumbnailUrl: poster1,
+              width: 600,
+              height: 900,
+              sourceDomain: 'example.test',
+            },
+            {
+              id: 'res-2',
+              title: 'Wide Glass Pavilion',
+              imageUrl: 'https://cdn.example.test/pavilion.jpg',
+              thumbnailUrl: poster2,
+              width: 960,
+              height: 540,
+              sourceDomain: 'arch.test',
+            },
+          ],
+        }),
+      })
+    );
+    await page.route('https://images.weserv.nl/**', (route) => {
+      const url = route.request().url();
+      const svg = url.includes('pavilion')
+        ? `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><rect width="960" height="540" fill="#22c55e"/></svg>`
+        : `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><rect width="600" height="900" fill="#ef4444"/></svg>`;
+      return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: svg });
+    });
+
+    await page.goto('/');
+
+    // Launch Search from top navbar
+    await page.getByTestId('navbar-search-btn').click();
+    await expect(page.getByTestId('image-search-modal')).toBeVisible();
+    await expect(page.getByTestId('search-target-slot-label')).toHaveText('Slot 1');
+
+    // Run search
+    await page.getByTestId('image-search-input').fill('minimalist architecture');
+    await page.getByTestId('image-search-submit').click();
+    await expect(page.getByTestId('image-search-results')).toBeVisible();
+
+    // Quick-import first result into Slot 1 -> modal stays open and auto-advances to Slot 2
+    await page.getByTestId('search-result-import-0').click();
+    await expect(page.getByTestId('search-target-slot-label')).toHaveText('Slot 2');
+    await expect(page.getByTestId('grid-tile-img-0')).toBeVisible();
+
+    // Open second result in full-size Lightbox preview and click Import & Crop
+    await page.getByTestId('search-result-card-1').click();
+    await expect(page.getByTestId('image-search-preview')).toBeVisible();
+    await page.getByTestId('search-preview-import-crop').click();
+
+    // Modal closes, tile 1 gets the image, and CropModal opens immediately
+    await expect(page.getByTestId('image-search-modal')).toBeHidden();
+    await expect(page.getByTestId('crop-modal')).toBeVisible();
+    await page.getByTestId('crop-apply-btn').click();
+    await expect(page.getByTestId('grid-tile-img-1')).toBeVisible();
+  });
+
+  test('per-tile Search button targets that exact tile and closes modal on import', async ({ page }) => {
+    const poster = createPosterDataUri(600, 600);
+
+    await page.route('**/api/image-search/status', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ enabled: true, provider: 'searxng' }),
+      })
+    );
+    await page.route('**/api/image-search?*', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          provider: 'searxng',
+          query: 'brutalism',
+          page: 1,
+          hasMore: false,
+          results: [
+            {
+              id: 'res-square',
+              title: 'Brutalist Facade',
+              imageUrl: 'https://cdn.example.test/facade.jpg',
+              thumbnailUrl: poster,
+              width: 600,
+              height: 600,
+              sourceDomain: 'example.test',
+            },
+          ],
+        }),
+      })
+    );
+    await page.route('https://images.weserv.nl/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#3b82f6"/></svg>`,
+      })
+    );
+
+    await page.goto('/');
+
+    // Click Search button directly on Tile 4 (Slot 5)
+    const tile4 = page.getByTestId('grid-tile-4');
+    await tile4.hover();
+    await page.getByTestId('tile-search-btn-4').click();
+
+    await expect(page.getByTestId('image-search-modal')).toBeVisible();
+    await expect(page.getByTestId('search-target-slot-label')).toHaveText('Slot 5');
+
+    await page.getByTestId('image-search-input').fill('brutalism');
+    await page.getByTestId('image-search-submit').click();
+    await page.getByTestId('search-result-import-0').click();
+
+    await expect(page.getByTestId('image-search-modal')).toBeHidden();
+    await expect(page.getByTestId('grid-tile-img-4')).toBeVisible();
   });
 });
