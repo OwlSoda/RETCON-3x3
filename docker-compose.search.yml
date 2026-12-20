@@ -1,0 +1,19 @@
+# Optional Docker Compose overlay for 100% free, self-hosted image search via SearXNG.
+# Usage (local build):
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.search.yml up -d --build
+services:
+  app:
+    depends_on:
+      - searxng
+    environment:
+      - IMAGE_SEARCH_PROVIDER=searxng
+      - SEARXNG_URL=http://searxng:8080
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: retcon-searxng
+    restart: unless-stopped
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET:-retcon-local-search-secret-change-me}

@@ -127,9 +127,24 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 docker compose down
 ```
 
+### In-App Image Search (Experimental)
+Search for images directly inside RETCON 3x3 from the top **Search** button (`/` or `Cmd/Ctrl+K`) or any tile's **Search** button, preview results full-size, and import straight into grid slots (including one-click **Import & Crop**).
+
+Configure one search provider via environment variables:
+
+```bash
+# Option 1: Google Images via Serper.dev
+SERPER_API_KEY=your_serper_key docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+
+# Option 2: Free self-hosted SearXNG sidecar (no API keys required)
+docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.search.yml up -d --build
+```
+
+For local development (`npm run dev`), set `SERPER_API_KEY` or `SEARXNG_URL` in `.env` or your shell — Vite automatically mounts the `/api/image-search` middleware.
+
 ### Self-Hosting & Privacy Notes
 - **Reverse Proxy Ready**: The container serves plain HTTP on port `80` and includes hardened headers (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) with no hardcoded hostnames — point Nginx, Caddy, Traefik, or Cloudflare Tunnel directly at the container port.
-- **Local vs. External Images**: Locally uploaded files stay 100% in your browser (IndexedDB). External image URLs pasted into tiles are loaded with `no-referrer` via [`images.weserv.nl`](https://images.weserv.nl/) to bypass cross-origin canvas export restrictions.
+- **Local vs. External Images**: Locally uploaded files stay 100% in your browser (IndexedDB). External image URLs pasted or imported from search are loaded with `no-referrer` via [`images.weserv.nl`](https://images.weserv.nl/) to bypass cross-origin canvas export restrictions.
 
 ---
 
